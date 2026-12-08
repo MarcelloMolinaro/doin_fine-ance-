@@ -139,17 +139,47 @@ function ControlCenterPage({
     return { backgroundColor: '#f8d7da', color: '#721c24', border: '1px solid #f5c6cb' }
   }
 
-  const formatLoadCoverage = (conn) => {
-    const parts = []
-    if (conn.lookback_days != null) {
-      parts.push(`~${conn.lookback_days}d window`)
-    }
-    if (conn.buffer_days != null && conn.buffer_days > 0) {
-      parts.push(`${conn.buffer_days}d until history loss`)
-    } else if (conn.buffer_days != null && conn.buffer_days <= 0) {
-      parts.push(`${Math.abs(conn.buffer_days)}d past edge (stored)`)
-    }
-    return parts.length > 0 ? parts.join(' · ') : null
+  const formatDaysAgo = (days) => {
+    if (days == null) return null
+    if (days === 0) return 'Today'
+    if (days === 1) return '1 day ago'
+    return `${days} days ago`
+  }
+
+  const renderRecency = (dateValue, daysAgo, { tag = false, title } = {}) => {
+    const label = formatDaysAgo(daysAgo)
+    return (
+      <div>
+        {label && (
+          <span
+            title={title || undefined}
+            style={{
+              display: 'inline-block',
+              fontSize: '0.85rem',
+              fontWeight: 600,
+              lineHeight: 1.2,
+              color: '#212529',
+              ...(tag ? {
+                ...getHealthBadgeStyle(tag),
+                padding: '3px 10px',
+                borderRadius: '12px',
+                cursor: title ? 'help' : 'default',
+              } : {}),
+            }}
+          >
+            {label}
+          </span>
+        )}
+        <div style={{ fontSize: '0.8rem', color: '#868e96', marginTop: label ? '4px' : 0 }}>
+          {formatDateOnly(dateValue)}
+        </div>
+      </div>
+    )
+  }
+
+  const formatWindowNote = (days) => {
+    if (days == null) return 'Window unknown'
+    return `~${days}-day window`
   }
 
   const cardStyle = {
@@ -288,8 +318,9 @@ function ControlCenterPage({
           </button>
         </div>
         <p style={{ color: '#6c757d', marginBottom: '20px' }}>
-          Health reflects how much history buffer remains before stored transactions hit each
-          institution&apos;s rolling window (warning at 30 days, unhealthy at 14).
+          The last-load tag is green when the connection looks fine, yellow when it needs attention,
+          and red when stored history is close to falling off. The window is how far back the bank
+          returned transactions on that load.
         </p>
 
         {connectionsError && (
@@ -309,59 +340,30 @@ function ControlCenterPage({
                 <tr style={{ backgroundColor: '#f8f9fa', borderBottom: '2px solid #dee2e6' }}>
                   <th style={{ padding: '10px', textAlign: 'left' }}>Institution</th>
                   <th style={{ padding: '10px', textAlign: 'left' }}>Account</th>
-                  <th style={{ padding: '10px', textAlign: 'left' }}>Health</th>
                   <th style={{ padding: '10px', textAlign: 'left' }}>Last Load</th>
                   <th style={{ padding: '10px', textAlign: 'left' }}>Latest Transaction</th>
+                  <th style={{ padding: '10px', textAlign: 'left' }}>Window</th>
                 </tr>
               </thead>
               <tbody>
-                {connections.map((conn) => {
-                  const coverage = formatLoadCoverage(conn)
-                  return (
+                {connections.map((conn) => (
                   <tr key={`${conn.institution_name}-${conn.account_name}`} style={{ borderBottom: '1px solid #dee2e6' }}>
                     <td style={{ padding: '10px' }}>{conn.institution_name || '-'}</td>
                     <td style={{ padding: '10px' }}>{conn.account_name || conn.account_id || '-'}</td>
                     <td style={{ padding: '10px' }}>
-                      <span
-                        title={conn.health_message || ''}
-                        style={{
-                          ...getHealthBadgeStyle(conn.health_status),
-                          padding: '4px 10px',
-                          borderRadius: '12px',
-                          fontSize: '0.8rem',
-                          fontWeight: '600',
-                          textTransform: 'capitalize',
-                          display: 'inline-block',
-                          cursor: conn.health_message ? 'help' : 'default',
-                        }}
-                      >
-                        {conn.health_status || 'unknown'}
-                      </span>
+                      {renderRecency(conn.last_successful_load, conn.days_since_last_load, {
+                        tag: conn.health_status || 'unhealthy',
+                        title: conn.health_message || '',
+                      })}
                     </td>
                     <td style={{ padding: '10px' }}>
-                      {formatDateOnly(conn.last_successful_load)}
-                      {conn.days_since_last_load != null && (
-                        <div style={{ fontSize: '0.75rem', color: '#6c757d' }}>
-                          {conn.days_since_last_load} day{conn.days_since_last_load === 1 ? '' : 's'} ago
-                        </div>
-                      )}
-                      {coverage && (
-                        <div style={{ fontSize: '0.75rem', color: '#6c757d', marginTop: '2px' }}>
-                          {coverage}
-                        </div>
-                      )}
+                      {renderRecency(conn.latest_transaction_date, conn.days_since_latest_transaction)}
                     </td>
-                    <td style={{ padding: '10px' }}>
-                      {formatDateOnly(conn.latest_transaction_date)}
-                      {conn.days_since_latest_transaction != null && (
-                        <div style={{ fontSize: '0.75rem', color: '#6c757d' }}>
-                          {conn.days_since_latest_transaction} day{conn.days_since_latest_transaction === 1 ? '' : 's'} ago
-                        </div>
-                      )}
+                    <td style={{ padding: '10px', color: '#868e96', fontSize: '0.85rem' }}>
+                      {formatWindowNote(conn.lookback_days)}
                     </td>
                   </tr>
-                  )
-                })}
+                ))}
               </tbody>
             </table>
           </div>
